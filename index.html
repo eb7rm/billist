@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billist</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1f6b45">
+<style>
+:root{--bg:#eef4ee;--card:#fff;--ink:#14251b;--soft:#5d6f63;--green:#1f6b45;--on:#fff;--line:#cbd9ce;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a14;--card:#18251d;--ink:#e8f1ea;--soft:#9db0a3;--green:#6fd39b;--on:#0c1a12;--line:#2d4035;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:20px 16px 60px}
+h1{color:var(--green);margin:0 0 4px}
+p{color:var(--soft);margin:0 0 16px}
+input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--green);color:var(--on);border:0;font-weight:600}
+form{display:grid;grid-template-columns:1fr 100px auto;gap:6px}
+input{min-width:0}
+ul{list-style:none;padding:0;background:var(--card);border-radius:10px}
+li{display:flex;align-items:center;gap:12px;padding:14px;border-bottom:1px dashed var(--line)}
+li input{width:24px;height:24px;accent-color:var(--green)}
+li span{flex:1;overflow-wrap:anywhere}
+li.done span,li.done b{text-decoration:line-through;color:var(--soft)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1;background:transparent;color:var(--green);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<h1>Billist</h1>
+<p id="status">Connecting…</p>
+<form id="add">
+<input id="name" placeholder="Item" required maxlength="60" aria-label="Item">
+<input id="qty" placeholder="Qty" maxlength="20" aria-label="Quantity">
+<button>Add</button>
+</form>
+<ul id="list"></ul>
+<div class="row">
+<button id="share">Share list link</button>
+<button id="clear">Remove bought</button>
+</div>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, push, update, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCmm_ZWvcoIL8foNUBSYxlX4iDDpX1FaB0",
+  authDomain: "billist-a9245.firebaseapp.com",
+  databaseURL: "https://billist-a9245-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "billist-a9245",
+  storageBucket: "billist-a9245.firebasestorage.app",
+  messagingSenderId: "353740068689",
+  appId: "1:353740068689:web:9bdfdf167bc8e9ce56a570"
+};
+
+// The secret list code comes from the shared link, or is made once on this phone.
+let code = location.hash.slice(1);
+try { code = code || localStorage.getItem("billist") } catch {}
+if (!/^[a-z0-9]{32}$/.test(code || "")) code = crypto.randomUUID().replaceAll("-", "");
+try { localStorage.setItem("billist", code) } catch {}
+history.replaceState(null, "", "#" + code);
+
+const db = getDatabase(initializeApp(firebaseConfig));
+const listRef = ref(db, "lists/" + code);
+const $ = id => document.getElementById(id);
+let items = {};
+const failed = () => $("status").textContent = "Could not reach the list. Check the database rules.";
+
+onValue(ref(db, ".info/connected"), s => $("status").textContent = s.val() ? "Live" : "Offline. Changes send when you reconnect.");
+
+onValue(listRef, snap => {
+  items = snap.val() || {};
+  $("list").replaceChildren(...Object.entries(items).map(([id, it]) => {
+    const li = document.createElement("li");
+    if (it.done) li.className = "done";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !!it.done;
+    box.setAttribute("aria-label", "Bought " + it.name);
+    box.onchange = () => update(ref(db, `lists/${code}/${id}`), { done: box.checked }).catch(failed);
+    const name = document.createElement("span");
+    name.textContent = it.name;
+    const qty = document.createElement("b");
+    qty.textContent = it.qty;
+    li.append(box, name, qty);
+    return li;
+  }));
+}, failed);
+
+$("add").onsubmit = e => {
+  e.preventDefault();
+  const name = $("name").value.trim();
+  if (!name) return;
+  push(listRef, { name, qty: $("qty").value.trim(), done: false }).catch(failed);
+  e.target.reset();
+  $("name").focus();
+};
+
+$("clear").onclick = () => Object.entries(items).forEach(([id, it]) => it.done && remove(ref(db, `lists/${code}/${id}`)).catch(failed));
+
+$("share").onclick = async () => {
+  try {
+    if (navigator.share) await navigator.share({ title: "Billist", url: location.href });
+    else { await navigator.clipboard.writeText(location.href); $("status").textContent = "Link copied"; }
+  } catch {}
+};
+
+window.onhashchange = () => location.reload();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
